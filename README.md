@@ -31,28 +31,21 @@ Mở trình duyệt tại http://localhost:3000
 
 ## Deploy lên Vercel (free)
 
-Vercel chạy Express app dưới dạng **serverless function** — mỗi request có thể được xử lý bởi một instance khác nhau, không có RAM/đĩa dùng chung giữa các request. Vì vậy app này không dùng session/OTP lưu RAM hay `database.json` ghi trực tiếp file như một app Node thông thường nữa mà đã điều chỉnh để phù hợp:
+Vercel chạy Express app dưới dạng **serverless function** — mỗi request có thể được xử lý bởi một instance khác nhau, không có RAM/đĩa dùng chung giữa các request. App đã điều chỉnh 2 điểm để tương thích:
 
 - **Session đăng nhập + mã OTP/PIN đang chờ xác nhận**: lưu trực tiếp trong cookie đã ký (`cookie-session`), không cần server nhớ gì cả — OTP/PIN chỉ lưu dạng **hash** trong cookie (không phải giá trị thật) để tránh lộ mã qua DevTools.
-- **Danh sách user**: nếu có khai báo `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`, `utils/db.js` tự chuyển sang đọc/ghi Upstash Redis (bền vững qua các lần deploy); nếu không khai báo (chạy local) thì vẫn dùng `database.json` như cũ.
 - **Gửi email**: vẫn dùng Nodemailer + Gmail App Password như cũ — Vercel không chặn cổng SMTP như Render.
 
-### Bước 1: Tạo Upstash Redis (free, lưu user lâu dài)
+**Danh sách user (`database.json`) không dùng DB ngoài nào** — cố tình để đơn giản, không cần thêm tài khoản dịch vụ thứ 3. Hệ quả: thư mục deploy trên Vercel là read-only nên `utils/db.js` tự ghi sang `/tmp/database.json` khi phát hiện biến `VERCEL` (Vercel tự set biến này) để không bị crash khi ghi — nhưng `/tmp` **không bền vững**, dữ liệu có thể mất bất cứ lúc nào (cold start mới, hoặc request rơi vào instance khác). Nói cách khác: **đăng ký/đổi mật khẩu/đổi role trên bản Vercel này chỉ có tác dụng tạm thời trong phiên đang chạy, không nên coi là nơi lưu tài khoản thật**. Phù hợp để demo giao diện/luồng nghiệp vụ, không phù hợp nếu cần người dùng đăng ký và quay lại đăng nhập được về sau — muốn vậy thì cần một DB ngoài thật (Postgres/Redis/Mongo...), lúc đó báo lại để tôi thêm.
 
-1. Vào [vercel.com/dashboard](https://vercel.com/dashboard) → tab **Storage** → **Create Database** → chọn **Upstash Redis** (hoặc tạo trực tiếp tại [upstash.com](https://upstash.com), không cần thẻ tín dụng).
-2. Sau khi tạo, lấy `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` — nếu tạo qua tab Storage của Vercel, project sẽ tự động có sẵn 2 biến này khi deploy.
-
-### Bước 2: Import project vào Vercel
+### Deploy
 
 1. Đăng nhập [vercel.com](https://vercel.com) bằng GitHub → **Add New** → **Project** → chọn repo `2fa_demo`.
 2. Vercel tự nhận diện qua `vercel.json` đã có sẵn trong repo (route toàn bộ request vào `api/index.js`).
 3. Vào **Settings → Environment Variables**, thêm:
    - `EMAIL_USER`, `EMAIL_PASS` (Gmail App Password, xem mục "Cấu hình Gmail App Password" ở trên)
    - `SESSION_SECRET` (chuỗi bí mật ngẫu nhiên)
-   - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (từ bước 1, nếu chưa tự có)
 4. **Deploy**, xong sẽ có URL dạng `https://<ten-project>.vercel.app`.
-
-Muốn chạy `npm run create-admin` nhằm tạo/nâng quyền admin trên dữ liệu thật (không phải local) thì cần khai báo thêm 2 biến `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` giống trên vào `.env` ở máy local, để script trỏ đúng vào Redis instance đang dùng trên Vercel.
 
 ## Giao diện
 
@@ -168,7 +161,7 @@ forgot-password.html (nhập email)
 reset-password.html (nhap PIN + mat khau moi)
   -> POST /api/reset-password { email, pin, newPassword }
      - kiem tra PIN dung/con han/chua qua so lan sai (giong het logic verify-otp)
-     - dung thi: bcrypt.hash(newPassword) -> ghi de passwordHash (database.json hoac Upstash)
+     - dung thi: bcrypt.hash(newPassword) -> ghi de passwordHash trong database.json
      - xoa req.session.resetChallenge, bat dang nhap lai bang mat khau moi
   -> POST /api/resend-reset-pin { email }  (nut "Gui lai ma PIN", cooldown 30s giong resend-otp)
 ```
@@ -178,7 +171,7 @@ Vì PIN đặt lại mật khẩu và OTP đăng nhập dùng chung định dạ
 ### Tóm tắt
 
 ```
-Đăng ký:  password (plain) -> bcrypt.hash(salt ngau nhien) -> luu hash (database.json / Upstash)
+Đăng ký:  password (plain) -> bcrypt.hash(salt ngau nhien) -> luu hash vao database.json
 
 Đăng nhập:
   buoc 1: password (plain) -> bcrypt.compare(password, hash da luu) -> dung thi moi di tiep
@@ -198,5 +191,5 @@ Quen mat khau:
 
 ## Lưu ý
 
-- Nếu không khai báo `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`, app dùng `database.json` — chỉ phù hợp demo/học tập/chạy local, không an toàn khi nhiều người dùng ghi đồng thời. Khai báo 2 biến đó (xem mục "Deploy lên Vercel") để chuyển sang Upstash Redis, lưu bền vững qua các lần deploy.
+- `database.json` chỉ phù hợp demo/học tập/chạy local, không an toàn khi nhiều người dùng ghi đồng thời. Trên Vercel, app ghi vào `/tmp/database.json` (xem mục "Deploy lên Vercel") — không bền vững, dữ liệu có thể mất bất cứ lúc nào.
 - Mã OTP/PIN lưu trong cookie session (đã hash, đã ký) — mất khi người dùng xoá cookie hoặc hết `maxAge` (24h), không phụ thuộc việc server có restart hay không (khác với bản cũ dùng `Map` trong RAM).

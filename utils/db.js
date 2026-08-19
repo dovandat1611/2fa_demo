@@ -1,16 +1,13 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const DB_PATH = path.join(__dirname, '..', 'database.json');
-const USERS_KEY = 'users';
-
-const useRedis = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
-
-let redis = null;
-if (useRedis) {
-  const { Redis } = require('@upstash/redis');
-  redis = Redis.fromEnv();
-}
+// Tren Vercel, thu muc deploy la read-only - ghi vao thu muc tam cua he
+// dieu hanh (os.tmpdir() -> /tmp tren Vercel) de khong bi crash khi ghi
+// (nhung khong ben vung qua cac lan cold start, chi phu hop demo).
+const DB_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'database.json')
+  : path.join(__dirname, '..', 'database.json');
 
 function readUsersFromFile() {
   if (!fs.existsSync(DB_PATH)) return [];
@@ -24,18 +21,10 @@ function writeUsersToFile(users) {
 }
 
 async function readUsers() {
-  if (useRedis) {
-    const users = await redis.get(USERS_KEY);
-    return users || [];
-  }
   return readUsersFromFile();
 }
 
 async function writeUsers(users) {
-  if (useRedis) {
-    await redis.set(USERS_KEY, users);
-    return;
-  }
   writeUsersToFile(users);
 }
 
