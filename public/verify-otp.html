@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xác thực OTP</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="page">
+  <div class="card auth-card">
+    <div class="brand-badge">2FA</div>
+    <h1 class="title">Nhập mã OTP</h1>
+    <p class="subtitle" id="subtitle">Mã gồm 6 chữ số đã được gửi đến email của bạn</p>
+
+    <form id="otp-form" novalidate>
+      <div class="field">
+        <label class="label" for="otp">Mã OTP</label>
+        <input type="text" id="otp" class="input input-otp" inputmode="numeric" maxlength="6" required />
+      </div>
+
+      <button type="submit" id="submit-btn" class="btn btn-primary">Xác nhận</button>
+    </form>
+
+    <button type="button" id="resend-btn" class="btn btn-outline">Gửi lại mã</button>
+
+    <div id="message" class="alert hidden"></div>
+  </div>
+
+  <script src="js/verify-otp.js"></script>
+</body>
+</html>

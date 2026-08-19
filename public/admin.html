@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản trị</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="page-admin">
+  <div class="admin-shell">
+    <div class="card">
+      <div class="admin-header">
+        <div>
+          <div class="brand-badge">2FA</div>
+          <h1 class="title">Quản trị người dùng</h1>
+          <p class="subtitle admin-subtitle">Danh sách tài khoản đã đăng ký, có thể đổi vai trò tại đây</p>
+        </div>
+        <div class="admin-actions">
+          <button type="button" id="back-btn" class="btn btn-outline btn-sm">Về trang chủ</button>
+          <button type="button" id="logout-btn" class="btn btn-outline-danger btn-sm">Đăng xuất</button>
+        </div>
+      </div>
+
+      <div id="message" class="alert hidden"></div>
+
+      <div class="table-wrap">
+        <table id="users-table" class="hidden">
+          <thead>
+            <tr>
+              <th>Họ tên</th>
+              <th>Email</th>
+              <th>Vai trò</th>
+              <th>Mật khẩu</th>
+              <th>Ngày tạo</th>
+            </tr>
+          </thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="password-modal" class="modal">
+    <div class="modal-box">
+      <h3 class="modal-title">Bcrypt hash đang lưu</h3>
+      <p class="modal-subtitle" id="password-modal-email"></p>
+      <p class="modal-note">
+        Đây là chuỗi hash một chiều lưu trong database.json, không phải mật khẩu thật — bcrypt không thể giải mã ngược.
+      </p>
+      <code id="password-modal-hash" class="hash-box"></code>
+      <div class="modal-actions">
+        <form method="dialog">
+          <button class="btn btn-outline btn-sm">Đóng</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="js/admin.js"></script>
+</body>
+</html>
