@@ -36,23 +36,50 @@ Vercel chạy Express app dưới dạng **serverless function** — mỗi reque
 - **Session đăng nhập + mã OTP/PIN đang chờ xác nhận**: lưu trực tiếp trong cookie đã ký (`cookie-session`), không cần server nhớ gì cả — OTP/PIN chỉ lưu dạng **hash** trong cookie (không phải giá trị thật) để tránh lộ mã qua DevTools.
 - **Gửi email**: vẫn dùng Nodemailer + Gmail App Password như cũ — Vercel không chặn cổng SMTP như Render.
 
-**Danh sách user (`database.json`) không dùng DB ngoài nào** — cố tình để đơn giản, không cần thêm tài khoản dịch vụ thứ 3. Hệ quả: thư mục deploy trên Vercel là read-only nên `utils/db.js` tự ghi sang `/tmp/database.json` khi phát hiện biến `VERCEL` (Vercel tự set biến này) để không bị crash khi ghi — nhưng `/tmp` **không bền vững**, dữ liệu có thể mất bất cứ lúc nào (cold start mới, hoặc request rơi vào instance khác). Nói cách khác: **đăng ký/đổi mật khẩu/đổi role trên bản Vercel này chỉ có tác dụng tạm thời trong phiên đang chạy, không nên coi là nơi lưu tài khoản thật**. Phù hợp để demo giao diện/luồng nghiệp vụ, không phù hợp nếu cần người dùng đăng ký và quay lại đăng nhập được về sau — muốn vậy thì cần một DB ngoài thật (Postgres/Redis/Mongo...), lúc đó báo lại để tôi thêm.
+**Danh sách user**: `utils/db.js` hỗ trợ 2 chế độ lưu trữ:
 
-### Các bước deploy (làm trên vercel.com)
+- **Có khai báo `SUPABASE_URL` + `SUPABASE_SERVICE_KEY`** → đọc/ghi qua [Supabase](https://supabase.com) (Postgres free tier) — **bền vững thật**, có dashboard web để bạn tự xem/sửa bảng `users` trực tiếp nếu cần, không chỉ qua app. Đây là cấu hình khuyến nghị khi deploy Vercel.
+- **Không khai báo 2 biến đó** → tự ghi sang `os.tmpdir()` (`/tmp` trên Vercel) khi phát hiện biến `VERCEL` — không bị crash, nhưng **không bền vững** (mất khi cold start mới). Chỉ nên dùng nếu không muốn tạo thêm tài khoản Supabase, chấp nhận data demo tạm thời.
+
+### Bước 1: Tạo Supabase (free, lưu user bền vững — khuyến nghị)
+
+1. Vào [supabase.com](https://supabase.com) → **Sign Up** (có thể dùng GitHub) → **New Project** (chọn tên bất kỳ, đặt 1 database password bất kỳ — chỉ dùng nội bộ Supabase, không phải mật khẩu app của bạn), chọn region gần bạn, free tier không cần thẻ tín dụng.
+2. Đợi project khởi tạo xong (khoảng 1-2 phút) → vào tab **SQL Editor** (menu trái) → **New query** → dán đoạn SQL sau và bấm **Run**:
+
+   ```sql
+   create table users (
+     id bigint generated always as identity primary key,
+     name text not null,
+     email text not null unique,
+     password_hash text not null,
+     role text not null default 'user',
+     created_at timestamptz not null default now()
+   );
+   ```
+
+3. Vào **Project Settings** (icon bánh răng) → **API** → copy 2 giá trị:
+   - **Project URL** → đây là `SUPABASE_URL`
+   - **service_role key** (mục "Project API keys", **không phải** `anon`/`public` key) → đây là `SUPABASE_SERVICE_KEY`. Key này có toàn quyền, giữ bí mật, chỉ set trong biến môi trường server, không lộ ra frontend.
+
+### Bước 2: Import project vào Vercel
 
 1. **Tạo Gmail App Password** (nếu chưa có, xem mục "Cấu hình Gmail App Password" ở trên) — cần sẵn 2 giá trị: địa chỉ Gmail và chuỗi App Password 16 ký tự.
 2. Vào [vercel.com](https://vercel.com) → **Sign Up / Log In** bằng tài khoản GitHub.
 3. **Add New** (góc trên phải) → **Project**.
 4. Ở danh sách "Import Git Repository", tìm và chọn repo `2fa_demo` (nếu chưa thấy, bấm **Adjust GitHub App Permissions** để cấp quyền cho Vercel đọc repo đó).
-5. Ở màn "Configure Project": **không cần sửa gì** ở Build/Output settings (Vercel tự đọc `vercel.json` đã có sẵn trong repo). Mở rộng mục **Environment Variables** và thêm đúng 3 biến sau (Name / Value):
+5. Ở màn "Configure Project": **không cần sửa gì** ở Build/Output settings (Vercel tự đọc `vercel.json` đã có sẵn trong repo). Mở rộng mục **Environment Variables** và thêm 5 biến sau (Name / Value):
    - `EMAIL_USER` → địa chỉ Gmail của bạn
    - `EMAIL_PASS` → chuỗi App Password 16 ký tự (không phải mật khẩu Gmail thường)
    - `SESSION_SECRET` → gõ 1 chuỗi bất kỳ, ngẫu nhiên, đủ dài (ví dụ 32 ký tự tuỳ ý)
+   - `SUPABASE_URL` → từ Bước 1.3
+   - `SUPABASE_SERVICE_KEY` → từ Bước 1.3
 6. Bấm **Deploy**, đợi build xong (khoảng 30-60 giây) → Vercel trả về URL dạng `https://<ten-project>.vercel.app`.
-7. **Kiểm tra thử ngay**: mở URL đó → vào `/register.html` → đăng ký 1 tài khoản test → kiểm tra email có nhận được OTP không → đăng nhập lại bằng tài khoản đó để xác nhận toàn bộ luồng OTP hoạt động.
+7. **Kiểm tra thử ngay**: mở URL đó → vào `/register.html` → đăng ký 1 tài khoản test → kiểm tra email có nhận được OTP không → đăng nhập lại bằng tài khoản đó để xác nhận toàn bộ luồng OTP hoạt động. Vào Supabase → **Table Editor** → bảng `users` để xác nhận tài khoản vừa đăng ký đã nằm trong đó.
 8. Nếu bước 7 báo lỗi, vào **Vercel Dashboard → chọn project → tab Logs**, thử đăng ký lại 1 lần để lỗi xuất hiện trong log, copy nguyên văn dòng lỗi gửi lại cho tôi để chẩn đoán tiếp.
 
 **Về sau mỗi khi tôi push code mới lên GitHub, Vercel tự động deploy lại — không cần lặp lại các bước trên, chỉ cần đợi build xong.**
+
+Muốn chạy `npm run create-admin` để tạo/nâng quyền admin trên data thật (không phải local) thì thêm `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` (giống trên) vào `.env` ở máy local, để script trỏ đúng vào project Supabase đang dùng trên Vercel.
 
 ## Giao diện
 
@@ -198,5 +225,5 @@ Quen mat khau:
 
 ## Lưu ý
 
-- `database.json` chỉ phù hợp demo/học tập/chạy local, không an toàn khi nhiều người dùng ghi đồng thời. Trên Vercel, app ghi vào `/tmp/database.json` (xem mục "Deploy lên Vercel") — không bền vững, dữ liệu có thể mất bất cứ lúc nào.
+- Nếu không cấu hình `SUPABASE_URL`/`SUPABASE_SERVICE_KEY`, app dùng `database.json` (local) hoặc `/tmp` (Vercel) — chỉ phù hợp demo/học tập, không bền vững và không an toàn khi nhiều người dùng ghi đồng thời. Cấu hình Supabase (xem mục "Deploy lên Vercel") để có DB thật, bền vững.
 - Mã OTP/PIN lưu trong cookie session (đã hash, đã ký) — mất khi người dùng xoá cookie hoặc hết `maxAge` (24h), không phụ thuộc việc server có restart hay không (khác với bản cũ dùng `Map` trong RAM).
