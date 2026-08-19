@@ -22,18 +22,18 @@ async function main() {
     process.exit(1);
   }
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-  const existing = findUserByEmail(email);
+  const existing = await findUserByEmail(email);
 
   if (existing) {
-    const users = readUsers().map((u) =>
+    const users = (await readUsers()).map((u) =>
       u.email.toLowerCase() === email.toLowerCase()
         ? { ...u, name, passwordHash, role: 'admin' }
         : u
     );
-    writeUsers(users);
+    await writeUsers(users);
     console.log(`Tai khoan ${email} da duoc nang quyen admin va cap nhat mat khau moi.`);
   } else {
-    addUser({ name, email, passwordHash, role: 'admin', createdAt: new Date().toISOString() });
+    await addUser({ name, email, passwordHash, role: 'admin', createdAt: new Date().toISOString() });
     console.log(`Da tao tai khoan admin moi: ${email}`);
   }
 }

@@ -29,29 +29,30 @@ npm start
 
 Mở trình duyệt tại http://localhost:3000
 
-## Deploy lên Render (free)
+## Deploy lên Vercel (free)
 
-Ứng dụng này lưu dữ liệu vào `database.json` (file trên đĩa) và mã OTP/PIN trong một `Map` ở bộ nhớ RAM (`otpStore`/`resetStore` trong `server.js`) — cả hai đều cần chạy trên **1 process Node liên tục**, không phù hợp với các nền tảng serverless (Vercel, Netlify Functions...) vì mỗi request có thể rơi vào instance khác nhau, làm luồng gửi OTP → xác nhận OTP bị lỗi ngẫu nhiên. [Render](https://render.com) (free tier) chạy 1 process liên tục nên tương thích tốt.
+Vercel chạy Express app dưới dạng **serverless function** — mỗi request có thể được xử lý bởi một instance khác nhau, không có RAM/đĩa dùng chung giữa các request. Vì vậy app này không dùng session/OTP lưu RAM hay `database.json` ghi trực tiếp file như một app Node thông thường nữa mà đã điều chỉnh để phù hợp:
 
-**Lưu ý về free tier của Render:** ổ đĩa là tạm thời (ephemeral) và service sẽ ngủ sau ~15 phút không có traffic. Mỗi lần server ngủ/dậy hoặc redeploy, `database.json` sẽ **reset về rỗng** — toàn bộ tài khoản đã đăng ký sẽ mất (không ảnh hưởng logic lúc server đang chạy, chỉ mất khi restart). Phù hợp demo/nộp bài, chưa phù hợp lưu dữ liệu người dùng lâu dài.
+- **Session đăng nhập + mã OTP/PIN đang chờ xác nhận**: lưu trực tiếp trong cookie đã ký (`cookie-session`), không cần server nhớ gì cả — OTP/PIN chỉ lưu dạng **hash** trong cookie (không phải giá trị thật) để tránh lộ mã qua DevTools.
+- **Danh sách user**: nếu có khai báo `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`, `utils/db.js` tự chuyển sang đọc/ghi Upstash Redis (bền vững qua các lần deploy); nếu không khai báo (chạy local) thì vẫn dùng `database.json` như cũ.
+- **Gửi email**: vẫn dùng Nodemailer + Gmail App Password như cũ — Vercel không chặn cổng SMTP như Render.
 
-### Cách 1: Deploy thủ công qua dashboard
+### Bước 1: Tạo Upstash Redis (free, lưu user lâu dài)
 
-1. Đăng nhập [render.com](https://render.com) bằng tài khoản GitHub.
-2. **New +** → **Web Service** → chọn repo `2fa_demo`.
-3. Cấu hình:
-   - **Build Command**: `npm install`
-   - **Start Command**: `npm start`
-   - **Instance Type**: Free
-4. Vào tab **Environment**, thêm các biến (giống trong `.env`):
+1. Vào [vercel.com/dashboard](https://vercel.com/dashboard) → tab **Storage** → **Create Database** → chọn **Upstash Redis** (hoặc tạo trực tiếp tại [upstash.com](https://upstash.com), không cần thẻ tín dụng).
+2. Sau khi tạo, lấy `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` — nếu tạo qua tab Storage của Vercel, project sẽ tự động có sẵn 2 biến này khi deploy.
+
+### Bước 2: Import project vào Vercel
+
+1. Đăng nhập [vercel.com](https://vercel.com) bằng GitHub → **Add New** → **Project** → chọn repo `2fa_demo`.
+2. Vercel tự nhận diện qua `vercel.json` đã có sẵn trong repo (route toàn bộ request vào `api/index.js`).
+3. Vào **Settings → Environment Variables**, thêm:
    - `EMAIL_USER`, `EMAIL_PASS` (Gmail App Password, xem mục "Cấu hình Gmail App Password" ở trên)
    - `SESSION_SECRET` (chuỗi bí mật ngẫu nhiên)
-   - Không cần khai báo `PORT` — Render tự cấp và server.js đã đọc `process.env.PORT`.
-5. **Create Web Service**, đợi build xong là có URL public dạng `https://<ten-service>.onrender.com`.
+   - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (từ bước 1, nếu chưa tự có)
+4. **Deploy**, xong sẽ có URL dạng `https://<ten-project>.vercel.app`.
 
-### Cách 2: Blueprint (`render.yaml`)
-
-Repo đã có sẵn `render.yaml`. Trên Render: **New +** → **Blueprint** → chọn repo, Render tự đọc file này và tạo service với build/start command đúng sẵn; bạn chỉ cần điền giá trị cho 3 biến môi trường (`SESSION_SECRET`, `EMAIL_USER`, `EMAIL_PASS`) khi được hỏi.
+Muốn chạy `npm run create-admin` nhằm tạo/nâng quyền admin trên dữ liệu thật (không phải local) thì cần khai báo thêm 2 biến `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` giống trên vào `.env` ở máy local, để script trỏ đúng vào Redis instance đang dùng trên Vercel.
 
 ## Giao diện
 
@@ -95,31 +96,34 @@ const passwordOk = await bcrypt.compare(password, user.passwordHash);
 Nếu mật khẩu đúng, server **chưa cho đăng nhập ngay**:
 
 ```js
-const otp = generateOtp();                          // sinh số ngẫu nhiên 6 chữ số
-otpStore.set(user.email, { otp, expiresAt, attempts: 0, lastSentAt }); // luu tam trong RAM
-await sendOtpEmail(user.email, otp);                 // gui email qua Gmail SMTP (Nodemailer)
+const otp = generateOtp();                            // sinh số ngẫu nhiên 6 chữ số
+req.session.otpChallenge = {                           // luu vao cookie session (da ky, khong phai RAM server)
+  email, otpHash: hashCode(otp), expiresAt, attempts: 0, lastSentAt,
+};
+await sendOtpEmail(user.email, otp);                   // gui email qua Gmail SMTP (Nodemailer)
 ```
 
-- OTP **không lưu vào `database.json`** mà lưu trong một `Map` trong bộ nhớ RAM của process Node (`otpStore`) — vì chỉ tồn tại tạm 5 phút, không cần bền vững; nếu server restart thì OTP cũ tự mất (buộc phải xin lại mã, đúng ý muốn).
+- Thử thách OTP (`otpChallenge`) lưu trong **cookie session đã ký** (`cookie-session`) chứ không phải RAM/`Map` của server — vì trên Vercel mỗi request có thể chạy ở instance khác nhau, không có RAM chung. Cookie tự đóng vai trò "nơi lưu tạm" đi theo đúng trình duyệt đã yêu cầu OTP.
+- **Không lưu mã OTP dạng thô vào cookie** — cookie chỉ được *ký* (chống giả mạo) chứ không *mã hóa*, ai mở DevTools → Application → Cookies cũng đọc được nội dung nếu để thô. Server chỉ lưu `otpHash = sha256(otp + SESSION_SECRET)`; lúc xác thực sẽ hash lại mã người dùng nhập và so với `otpHash`, không bao giờ so sánh/lưu OTP thật.
 - `sendOtpEmail` (trong `utils/mailer.js`) dùng Nodemailer kết nối SMTP tới Gmail bằng `EMAIL_USER`/`EMAIL_PASS` (App Password) trong `.env`, gửi mail thay bạn.
 - Response trả về cho frontend chỉ có `{message, email}` — **không bao giờ trả OTP về client**, vì nếu trả về thì ai mở DevTools/Network tab cũng đọc được mã, phá vỡ mục đích gửi qua email riêng.
 
 ### 4. Xác thực OTP (accept) như thế nào
 
-Route `/api/verify-otp` tra `otpStore` theo email và kiểm tra tuần tự, dừng ở điều kiện đầu tiên sai:
+Route `/api/verify-otp` đọc `req.session.otpChallenge` và kiểm tra tuần tự, dừng ở điều kiện đầu tiên sai:
 
-1. **Có record không?** — chưa từng login/request OTP thì không có gì để so sánh.
-2. **Còn hạn không?** — so `Date.now()` với `expiresAt` (= lúc gửi + 5 phút). Hết hạn thì xoá record, bắt xin mã mới.
-3. **Có bị brute-force không?** — đếm `attempts`, quá 5 lần sai thì xoá record, chặn luôn (chống dò 6 chữ số bằng thử liên tục).
-4. **Mã có khớp không?** — so sánh string trực tiếp. Sai thì tăng `attempts` và trả lỗi.
+1. **Có challenge không, đúng email không?** — chưa từng login/request OTP (hoặc mở từ trình duyệt khác) thì không có gì để so sánh.
+2. **Còn hạn không?** — so `Date.now()` với `expiresAt` (= lúc gửi + 5 phút). Hết hạn thì xoá challenge, bắt xin mã mới.
+3. **Có bị brute-force không?** — đếm `attempts`, quá 5 lần sai thì xoá challenge, chặn luôn (chống dò 6 chữ số bằng thử liên tục).
+4. **Mã có khớp không?** — hash mã vừa nhập rồi so với `otpHash` đã lưu. Sai thì tăng `attempts` và trả lỗi.
 
-Qua cả 4 bước: xoá OTP khỏi bộ nhớ (dùng 1 lần, không tái sử dụng), rồi:
+Qua cả 4 bước: xoá `otpChallenge` khỏi session (dùng 1 lần, không tái sử dụng), rồi:
 
 ```js
 req.session.userEmail = email;
 ```
 
-`express-session` tạo session ID ngẫu nhiên, lưu `{userEmail}` phía server (RAM), gửi cho trình duyệt cookie `httpOnly` chứa session ID đó (không chứa mật khẩu hay dữ liệu nhạy cảm). Từ đó, mọi request sau (`GET /api/me`) trình duyệt tự đính kèm cookie, server tra session ID để biết bạn là ai mà không cần đăng nhập lại.
+`cookie-session` không tạo session ID tra cứu phía server — toàn bộ `{userEmail}` được ký (HMAC bằng `SESSION_SECRET`) và lưu trực tiếp trong cookie `httpOnly` gửi về trình duyệt (không chứa mật khẩu hay dữ liệu nhạy cảm, chỉ email). Từ đó, mọi request sau (`GET /api/me`) trình duyệt tự đính kèm cookie, server đọc thẳng từ cookie để biết bạn là ai mà không cần tra cứu gì thêm — cách này không cần server nhớ trạng thái, phù hợp chạy trên serverless (Vercel).
 
 Response của `/api/verify-otp` còn trả kèm `role` của tài khoản, để frontend biết nên điều hướng đi đâu (xem mục 5).
 
@@ -151,21 +155,21 @@ Nếu hợp lệ, ghi đè `role` trong `database.json` qua `writeUsers`. Đây 
 
 ### 7. Quên mật khẩu — đặt lại qua mã PIN gửi email
 
-Luồng độc lập với OTP đăng nhập, dùng chung cơ chế (Map tạm trong RAM + email) nhưng lưu riêng trong `resetStore` để không đụng `otpStore`:
+Luồng độc lập với OTP đăng nhập, dùng chung cơ chế (session cookie đã ký, mã lưu dạng hash) nhưng lưu ở key riêng `req.session.resetChallenge` để không đụng `otpChallenge`:
 
 ```
 forgot-password.html (nhập email)
   -> POST /api/forgot-password { email }
      - kiem tra email co ton tai khong (404 neu khong)
-     - sinh ma PIN 6 so, luu vao resetStore voi han 5 phut
+     - sinh ma PIN 6 so, luu req.session.resetChallenge = { pinHash, expiresAt, attempts, lastSentAt }
      - gui email qua sendResetPinEmail (utils/mailer.js)
   -> chuyen sang reset-password.html
 
 reset-password.html (nhap PIN + mat khau moi)
   -> POST /api/reset-password { email, pin, newPassword }
      - kiem tra PIN dung/con han/chua qua so lan sai (giong het logic verify-otp)
-     - dung thi: bcrypt.hash(newPassword) -> ghi de passwordHash trong database.json
-     - xoa resetStore[email], bat dang nhap lai bang mat khau moi
+     - dung thi: bcrypt.hash(newPassword) -> ghi de passwordHash (database.json hoac Upstash)
+     - xoa req.session.resetChallenge, bat dang nhap lai bang mat khau moi
   -> POST /api/resend-reset-pin { email }  (nut "Gui lai ma PIN", cooldown 30s giong resend-otp)
 ```
 
@@ -174,25 +178,25 @@ Vì PIN đặt lại mật khẩu và OTP đăng nhập dùng chung định dạ
 ### Tóm tắt
 
 ```
-Đăng ký:  password (plain) -> bcrypt.hash(salt ngau nhien) -> luu hash vao database.json
+Đăng ký:  password (plain) -> bcrypt.hash(salt ngau nhien) -> luu hash (database.json / Upstash)
 
 Đăng nhập:
   buoc 1: password (plain) -> bcrypt.compare(password, hash da luu) -> dung thi moi di tiep
-  buoc 2: sinh OTP 6 so -> luu tam RAM (otpStore) -> gui qua Gmail SMTP (Nodemailer)
-  buoc 3: user nhap OTP -> server so sanh voi otpStore (check han + so lan sai)
-  buoc 4: dung -> tao session, set cookie httpOnly -> tra ve role
+  buoc 2: sinh OTP 6 so -> hash roi luu vao cookie session (otpChallenge) -> gui qua Gmail SMTP (Nodemailer)
+  buoc 3: user nhap OTP -> server hash lai, so sanh voi otpChallenge trong cookie (check han + so lan sai)
+  buoc 4: dung -> luu userEmail vao cookie session -> tra ve role
   buoc 5: neu role = admin -> vao thang admin.html, nguoc lai -> dashboard.html
 
 Doi vai tro (admin):
   admin.html -> doi dropdown role -> POST /api/admin/users/role
-  -> chan tu doi role cua chinh minh -> ghi de database.json ngay lap tuc
+  -> chan tu doi role cua chinh minh -> ghi de user store ngay lap tuc
 
 Quen mat khau:
-  forgot-password.html -> POST /api/forgot-password -> sinh PIN, luu resetStore, gui email
-  reset-password.html  -> POST /api/reset-password -> kiem tra PIN -> bcrypt.hash mat khau moi -> ghi de database.json
+  forgot-password.html -> POST /api/forgot-password -> sinh PIN, hash roi luu vao cookie session (resetChallenge), gui email
+  reset-password.html  -> POST /api/reset-password -> kiem tra PIN -> bcrypt.hash mat khau moi -> ghi de user store
 ```
 
 ## Lưu ý
 
-- `database.json` chỉ phù hợp cho demo/học tập, không dùng cho production (không an toàn khi nhiều người dùng ghi đồng thời)
-- Mã OTP và mã PIN đặt lại mật khẩu được lưu tạm trong bộ nhớ server (mất khi restart server) — người dùng đang giữa luồng OTP/PIN khi server restart sẽ phải yêu cầu mã mới
+- Nếu không khai báo `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`, app dùng `database.json` — chỉ phù hợp demo/học tập/chạy local, không an toàn khi nhiều người dùng ghi đồng thời. Khai báo 2 biến đó (xem mục "Deploy lên Vercel") để chuyển sang Upstash Redis, lưu bền vững qua các lần deploy.
+- Mã OTP/PIN lưu trong cookie session (đã hash, đã ký) — mất khi người dùng xoá cookie hoặc hết `maxAge` (24h), không phụ thuộc việc server có restart hay không (khác với bản cũ dùng `Map` trong RAM).
