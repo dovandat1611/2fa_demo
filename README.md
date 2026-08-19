@@ -38,14 +38,21 @@ Vercel chạy Express app dưới dạng **serverless function** — mỗi reque
 
 **Danh sách user (`database.json`) không dùng DB ngoài nào** — cố tình để đơn giản, không cần thêm tài khoản dịch vụ thứ 3. Hệ quả: thư mục deploy trên Vercel là read-only nên `utils/db.js` tự ghi sang `/tmp/database.json` khi phát hiện biến `VERCEL` (Vercel tự set biến này) để không bị crash khi ghi — nhưng `/tmp` **không bền vững**, dữ liệu có thể mất bất cứ lúc nào (cold start mới, hoặc request rơi vào instance khác). Nói cách khác: **đăng ký/đổi mật khẩu/đổi role trên bản Vercel này chỉ có tác dụng tạm thời trong phiên đang chạy, không nên coi là nơi lưu tài khoản thật**. Phù hợp để demo giao diện/luồng nghiệp vụ, không phù hợp nếu cần người dùng đăng ký và quay lại đăng nhập được về sau — muốn vậy thì cần một DB ngoài thật (Postgres/Redis/Mongo...), lúc đó báo lại để tôi thêm.
 
-### Deploy
+### Các bước deploy (làm trên vercel.com)
 
-1. Đăng nhập [vercel.com](https://vercel.com) bằng GitHub → **Add New** → **Project** → chọn repo `2fa_demo`.
-2. Vercel tự nhận diện qua `vercel.json` đã có sẵn trong repo (route toàn bộ request vào `api/index.js`).
-3. Vào **Settings → Environment Variables**, thêm:
-   - `EMAIL_USER`, `EMAIL_PASS` (Gmail App Password, xem mục "Cấu hình Gmail App Password" ở trên)
-   - `SESSION_SECRET` (chuỗi bí mật ngẫu nhiên)
-4. **Deploy**, xong sẽ có URL dạng `https://<ten-project>.vercel.app`.
+1. **Tạo Gmail App Password** (nếu chưa có, xem mục "Cấu hình Gmail App Password" ở trên) — cần sẵn 2 giá trị: địa chỉ Gmail và chuỗi App Password 16 ký tự.
+2. Vào [vercel.com](https://vercel.com) → **Sign Up / Log In** bằng tài khoản GitHub.
+3. **Add New** (góc trên phải) → **Project**.
+4. Ở danh sách "Import Git Repository", tìm và chọn repo `2fa_demo` (nếu chưa thấy, bấm **Adjust GitHub App Permissions** để cấp quyền cho Vercel đọc repo đó).
+5. Ở màn "Configure Project": **không cần sửa gì** ở Build/Output settings (Vercel tự đọc `vercel.json` đã có sẵn trong repo). Mở rộng mục **Environment Variables** và thêm đúng 3 biến sau (Name / Value):
+   - `EMAIL_USER` → địa chỉ Gmail của bạn
+   - `EMAIL_PASS` → chuỗi App Password 16 ký tự (không phải mật khẩu Gmail thường)
+   - `SESSION_SECRET` → gõ 1 chuỗi bất kỳ, ngẫu nhiên, đủ dài (ví dụ 32 ký tự tuỳ ý)
+6. Bấm **Deploy**, đợi build xong (khoảng 30-60 giây) → Vercel trả về URL dạng `https://<ten-project>.vercel.app`.
+7. **Kiểm tra thử ngay**: mở URL đó → vào `/register.html` → đăng ký 1 tài khoản test → kiểm tra email có nhận được OTP không → đăng nhập lại bằng tài khoản đó để xác nhận toàn bộ luồng OTP hoạt động.
+8. Nếu bước 7 báo lỗi, vào **Vercel Dashboard → chọn project → tab Logs**, thử đăng ký lại 1 lần để lỗi xuất hiện trong log, copy nguyên văn dòng lỗi gửi lại cho tôi để chẩn đoán tiếp.
+
+**Về sau mỗi khi tôi push code mới lên GitHub, Vercel tự động deploy lại — không cần lặp lại các bước trên, chỉ cần đợi build xong.**
 
 ## Giao diện
 
