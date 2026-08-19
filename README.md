@@ -29,9 +29,33 @@ npm start
 
 Mở trình duyệt tại http://localhost:3000
 
+## Deploy lên Render (free)
+
+Ứng dụng này lưu dữ liệu vào `database.json` (file trên đĩa) và mã OTP/PIN trong một `Map` ở bộ nhớ RAM (`otpStore`/`resetStore` trong `server.js`) — cả hai đều cần chạy trên **1 process Node liên tục**, không phù hợp với các nền tảng serverless (Vercel, Netlify Functions...) vì mỗi request có thể rơi vào instance khác nhau, làm luồng gửi OTP → xác nhận OTP bị lỗi ngẫu nhiên. [Render](https://render.com) (free tier) chạy 1 process liên tục nên tương thích tốt.
+
+**Lưu ý về free tier của Render:** ổ đĩa là tạm thời (ephemeral) và service sẽ ngủ sau ~15 phút không có traffic. Mỗi lần server ngủ/dậy hoặc redeploy, `database.json` sẽ **reset về rỗng** — toàn bộ tài khoản đã đăng ký sẽ mất (không ảnh hưởng logic lúc server đang chạy, chỉ mất khi restart). Phù hợp demo/nộp bài, chưa phù hợp lưu dữ liệu người dùng lâu dài.
+
+### Cách 1: Deploy thủ công qua dashboard
+
+1. Đăng nhập [render.com](https://render.com) bằng tài khoản GitHub.
+2. **New +** → **Web Service** → chọn repo `2fa_demo`.
+3. Cấu hình:
+   - **Build Command**: `npm install`
+   - **Start Command**: `npm start`
+   - **Instance Type**: Free
+4. Vào tab **Environment**, thêm các biến (giống trong `.env`):
+   - `EMAIL_USER`, `EMAIL_PASS` (Gmail App Password, xem mục "Cấu hình Gmail App Password" ở trên)
+   - `SESSION_SECRET` (chuỗi bí mật ngẫu nhiên)
+   - Không cần khai báo `PORT` — Render tự cấp và server.js đã đọc `process.env.PORT`.
+5. **Create Web Service**, đợi build xong là có URL public dạng `https://<ten-service>.onrender.com`.
+
+### Cách 2: Blueprint (`render.yaml`)
+
+Repo đã có sẵn `render.yaml`. Trên Render: **New +** → **Blueprint** → chọn repo, Render tự đọc file này và tạo service với build/start command đúng sẵn; bạn chỉ cần điền giá trị cho 3 biến môi trường (`SESSION_SECRET`, `EMAIL_USER`, `EMAIL_PASS`) khi được hỏi.
+
 ## Giao diện
 
-Toàn bộ trang dùng [Bootstrap 5](https://getbootstrap.com/) qua CDN (`cdn.jsdelivr.net`), không cần build step — chỉ cần 1 thẻ `<link>` trong mỗi file HTML. `public/css/style.css` chỉ chứa phần tùy chỉnh thêm (nền gradient, badge logo, ô nhập OTP/PIN).
+Toàn bộ giao diện là CSS thuần tự viết (`public/css/style.css`), không phụ thuộc thư viện/framework ngoài nào — không cần build step, không cần CDN. File CSS định nghĩa design system riêng (biến màu, spacing, bo góc trong `:root`) dùng chung cho card, form, button, alert, table, modal trên mọi trang.
 
 ## Luồng nghiệp vụ chi tiết
 

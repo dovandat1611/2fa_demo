@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Dang nhap 2 lop: mat khau (bcrypt) + OTP gui qua email (Nodemailer)",
   "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",

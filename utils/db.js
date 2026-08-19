@@ -4,6 +4,7 @@ const path = require('path');
 const DB_PATH = path.join(__dirname, '..', 'database.json');
 
 function readUsers() {
+  if (!fs.existsSync(DB_PATH)) return [];
   const raw = fs.readFileSync(DB_PATH, 'utf-8').trim();
   if (!raw) return [];
   return JSON.parse(raw);
